@@ -39,7 +39,7 @@ document.querySelectorAll('[data-open]').forEach(el=>el.addEventListener('click'
 function speak(text){if(!('speechSynthesis' in window)){alert('当前浏览器不支持语音播放。');return} speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(text);utterance.lang='en-US';utterance.rate=.85;speechSynthesis.speak(utterance)}
 let level = read('wordmoments-level', 'workplace');
 if (!VOCABULARY[level]) level = 'workplace';
-let wrongWords = read('wordmoments-wrong', {}), reviewMode = false, pool = [];
+let wrongWords = read('wordmoments-wrong', {}), reviewMode = false, pool = [], checkedCorrect = false;
 function updateScenes() { const select = $('sceneSelect'); select.replaceChildren(); const add = (value, label) => { const option = document.createElement('option'); option.value = value; option.textContent = label; select.append(option); }; add('all', '全部场景'); [...new Set(VOCABULARY.workplace.map(w => w[3]).filter(Boolean))].forEach(scene => add(scene, scene)); }
 updateScenes();
 $('levelSelect').value = level;
@@ -61,7 +61,7 @@ function renderWord() {
   $('wordHint').textContent = word ? (word[3] || '根据中文释义拼写英文') : '切换词库或返回全部单词';
   $('letterCount').textContent = word ? `共 ${Array.from(word[0]).filter(c => /[a-z]/i.test(c)).length} 个字母` : '';
   $('wordExample').textContent = '';
-  $('spellingInput').value = ''; $('spellingFeedback').textContent = ''; $('spellingFeedback').classList.remove('error');
+  checkedCorrect = false; $('spellingInput').value = ''; $('spellingFeedback').textContent = ''; $('spellingFeedback').classList.remove('error');
   $('checkWord').disabled = $('wordSound').disabled = $('nextWord').disabled = !word;
 }
 $('levelSelect').onchange = () => { level = $('levelSelect').value; write('wordmoments-level', level); reviewMode = false; $('sceneSelect').value = 'all'; updatePool(); };
@@ -71,9 +71,11 @@ $('wordSound').onclick = () => { if (pool[wordIndex]) speak(pool[wordIndex][0]);
 $('checkWord').onclick = () => {
   const word = pool[wordIndex]; if (!word) return;
   const value = $('spellingInput').value.trim().toLowerCase();
+  checkedCorrect = false;
   if (!value) { $('spellingFeedback').textContent = '先输入你的答案吧。'; $('spellingFeedback').classList.add('error'); return; }
   const correct = value === word[0];
-  $('spellingFeedback').textContent = correct ? '拼写正确！做得真棒 ✨' : `再试试看，正确拼写是 ${word[0]}`;
+  checkedCorrect = correct;
+  $('spellingFeedback').textContent = correct ? '拼写正确！再按回车进入下一个单词 ✨' : `再试试看，正确拼写是 ${word[0]}`;
   $('spellingFeedback').classList.toggle('error', !correct);
   $('wordExample').textContent = word[2] ? `例句：${word[2]}` : '此词条的来源文档未提供例句。';
   if (correct) { if (wrongWords[keyFor(word)]) { delete wrongWords[keyFor(word)]; write('wordmoments-wrong', wrongWords); } complete('spelling'); }
@@ -81,7 +83,13 @@ $('checkWord').onclick = () => {
   const count = Object.keys(wrongWords).filter(k => k.startsWith(level + ':')).length;
   $('reviewToggle').textContent = `${reviewMode ? '返回全部单词' : '错词复习'} · ${count}`;
 };
-$('spellingInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('checkWord').click(); });
+$('spellingInput').addEventListener('input', () => { checkedCorrect = false; });
+$('spellingInput').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  if (checkedCorrect && pool[wordIndex] && $('spellingInput').value.trim().toLowerCase() === pool[wordIndex][0]) $('nextWord').click();
+  else $('checkWord').click();
+});
 $('nextWord').onclick = () => { if (reviewMode) { updatePool(); } else { wordIndex = (wordIndex + 1) % pool.length; renderWord(); } };
 let phraseSource = 'original', phrasePool = [];
 function stopRecognition() { if (recognition) { recognition.abort(); recognition = null; $('recordButton').classList.remove('recording'); } }
